@@ -1,0 +1,128 @@
+# Open5GS Development Notes
+# Created: 2026-04-21
+
+## Environment
+
+- Source location: `/home/steve/Documents/open5gs-main/`
+- Build directory: `/home/steve/Documents/open5gs-main/build/`
+- OS: Ubuntu 22.04
+- Compiler: gcc 11.4.0
+- Build system: Meson + Ninja
+
+## Build System Explained
+
+Open5GS uses **Meson** (configure step) and **Ninja** (build step) on top of gcc:
+
+```
+Source .c/.h files
+       │
+       ▼
+   meson setup build    ← run ONCE to configure (generates build plan)
+       │
+       ▼
+   ninja -C build       ← compiles everything (took 4019 steps first time)
+       │
+       ▼
+   Binaries in build/src/
+```
+
+## Dependencies Installed
+
+The following packages were needed beyond the standard apt command:
+
+```bash
+sudo apt install libmicrohttpd-dev libnghttp2-dev libcurl4-gnutls-dev libidn-dev
+```
+
+Full dependency install command:
+```bash
+sudo apt install python3-pip python3-setuptools python3-wheel ninja-build build-essential flex bison git cmake libsctp-dev libgnutls28-dev libgcrypt-dev libssl-dev libmongoc-dev libbson-dev libyaml-dev libnghttp2-dev libmicrohttpd-dev libcurl4-gnutls-dev libnghttp2-dev libtins-dev libtalloc-dev meson libmicrohttpd-dev libidn-dev
+```
+
+## First Build
+
+```bash
+cd /home/steve/Documents/open5gs-main
+meson setup build
+ninja -C build
+# Completed: [4019/4019] Linking target tests/transfer/transfer-error
+```
+
+## Incremental Build (MME only)
+
+After any change to `src/mme/` files:
+
+```bash
+ninja -C build src/mme/open5gs-mmed
+# Only 3 steps: compile changed file, link libmme.a, link binary
+```
+
+This is the fast development cycle — seconds rather than minutes.
+
+## MME Binary Location
+
+```
+build/src/mme/open5gs-mmed    (3.8MB, dynamically linked, with debug info)
+```
+
+## Deploying a Modified MME Binary
+
+```bash
+sudo systemctl stop open5gs-mmed
+sudo cp build/src/mme/open5gs-mmed /usr/bin/open5gs-mmed
+sudo systemctl start open5gs-mmed
+```
+
+## MME Source Structure (src/mme/ — 69 files)
+
+| File group | Purpose |
+|---|---|
+| `emm-*.c/h` | EMM (EPS Mobility Management) — attach, authentication, tracking area |
+| `esm-*.c/h` | ESM (EPS Session Management) — bearer setup |
+| `s1ap-*.c/h` | S1AP protocol towards eNodeB |
+| `mme-s6a-*.c/h` | Diameter S6a towards HSS (Summa) |
+| `mme-s11-*.c/h` | GTP-C S11 interface towards SGW |
+| `mme-gn-*.c/h` | Gn interface (2G/3G interworking) |
+| `nas-*.c/h` | NAS security and path |
+| `sgsap-*.c/h` | SGsAP interface (SMS via MSC/VLR) |
+| `mme-context.c/h` | Central MME state — UE contexts, eNB info |
+| `mme-sm.c/h` | MME state machine |
+| `mme-timer.c/h` | Timer management |
+
+## Shared Library Dependencies
+
+Open5GS binaries are dynamically linked — unlike Go binaries they need
+shared libraries (.so files) present on the runtime server.
+
+To see what a binary needs at runtime:
+```bash
+ldd build/src/mme/open5gs-mmed
+```
+
+Runtime servers need the non-dev versions of libraries:
+- `libsctp` (not libsctp-dev)
+- `libgnutls30` (not libgnutls28-dev)
+- `libmongoc-1.0-0` (not libmongoc-dev)
+- etc.
+
+## Key C Concepts (for reference)
+
+- `.h` files — header files: function declarations, struct definitions, constants.
+  Think of them as the table of contents / interface contract. Compile time only.
+- `.c` files — source files: actual function implementations. Compile time only.
+- `.so` files — shared objects: compiled libraries loaded at runtime.
+  Same concept as Kamailio modules (tm.so, registrar.so etc.)
+- `-dev` packages — contain both .h headers AND .so files (needed on build machine)
+- Non-dev packages — contain only .so files (needed on runtime/production server)
+
+## Areas of Interest
+
+- MME modifications and bug fixes — primary interest
+- S6a Diameter interface towards Summa HSS
+- SGsAP interface (relevant to SMS path)
+
+## Notes for Next Session
+
+- Build environment is fully working as of 2026-04-21
+- Incremental MME builds confirmed working (3 steps after small change)
+- Next: identify specific MME behaviour to investigate or modify
