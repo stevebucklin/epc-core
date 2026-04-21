@@ -121,8 +121,47 @@ Runtime servers need the non-dev versions of libraries:
 - S6a Diameter interface towards Summa HSS
 - SGsAP interface (relevant to SMS path)
 
+
+## SLg Interface / Location Based Services (LBS)
+
+**Status:** Not yet implemented in open5gs. Planned contribution in a few months
+(after IMS project). A Motorola/netEPC core is available that supports SLg —
+use it to capture real Wireshark/pcap traces of PLR/PLA/LRR/LRA exchanges as
+implementation reference. Real traffic traces are worth more than spec documents.
+
+**Current state of open5gs:**
+- No SLg implementation anywhere in the codebase
+- Diameter lib directory has: s6a, cx, gx, gy, rx, s6b, swx — but NO slg
+- MME tracks UE location internally (TAI, ECGI, timestamps) for handover purposes only
+- No exposure of location data to a GMLC via Diameter
+
+**What needs building (3GPP TS 29.172):**
+
+| Component | Work | Estimated Effort |
+|---|---|---|
+| `lib/diameter/slg/` — new Diameter dictionary | PLR/PLA/LRR/LRA AVPs | 1-2 weeks |
+| `src/mme/mme-slg-*.c/h` — Diameter connection to GMLC | PLR/LRR handlers | 2-3 weeks |
+| Basic cell-ID location (ECGI/TAI) | MME already has this data | 1-2 weeks |
+| S1AP positioning procedures (OTDOA/A-GNSS) | eNB coordination | 4-6 weeks |
+| Testing end to end with real GMLC | | 2-4 weeks |
+
+**Basic cell-ID location is the quick win** — MME already knows the serving cell,
+just needs SLg plumbing to expose it. Full OTDOA/A-GNSS positioning is much more work.
+
+**GMLC:** Expected to arrive in a few weeks. Hold off starting SLg until then.
+
+**Contributing back to open5gs:**
+- Steve has direct contact with Sukchan Lee (open5gs maintainer)
+- Before starting: message Sukchan to confirm nobody else is working on SLg,
+  get architectural guidance on Diameter library structure, agree approach upfront
+- Having a live network with real handsets and real GMLC to test against is a
+  strong position for a contribution — most contributors don't have that
+- Longer term: P/I/S-CSCF could also be a contribution (open5gs has none at all)
+
+
 ## Notes for Next Session
 
 - Build environment is fully working as of 2026-04-21
 - Incremental MME builds confirmed working (3 steps after small change)
-- Next: identify specific MME behaviour to investigate or modify
+- SLg/LBS work deferred until after IMS project and GMLC arrival (few months)
+- Next immediate focus: IMS project (see ~/Documents/claude/IMS/project_notes.md)
