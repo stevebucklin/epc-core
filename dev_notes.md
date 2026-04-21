@@ -232,10 +232,40 @@ Total estimate: **3-4 months** part time alongside other projects.
 
 **Pre-implementation checklist:**
 
-1. **Capture pcaps from Motorola/netEPC BEFORE decommissioning:**
-   - SLg Diameter trace (GMLC ↔ MME): PLR/PLA/LRR/LRA
-   - S1AP trace (MME ↔ Nokia eNB): LPPa exchanges
-   - Both E-CID and OTDOA if possible
+1. **Capture pcaps once GMLC and E-SMLC are supplied by partner:**
+
+   The Motorola/netEPC MME supports both SLg and SLs. Once the partner supplies
+   the GMLC and E-SMLC, a complete commercial reference system will be available:
+
+   ```
+   GMLC (partner) ──SLg──► Motorola MME ──SLs──► E-SMLC (partner)
+                                 │
+                                 │ S1AP/LPPa
+                                 ▼
+                            Nokia Flexi Zone
+   ```
+
+   Capture simultaneously on all interfaces:
+
+   | Capture | Interface | Content |
+   |---|---|---|
+   | `slg_plr_pla_ecid.pcap` | SLg | E-CID success |
+   | `slg_plr_pla_otdoa.pcap` | SLg | OTDOA success |
+   | `slg_plr_pla_agnss.pcap` | SLg | A-GNSS if supported |
+   | `slg_plr_pla_timeout.pcap` | SLg | Positioning timeout failure |
+   | `slg_lrr_lra.pcap` | SLg | Location reporting |
+   | `sls_lcsap_ecid.pcap` | SLs | E-CID SLs side |
+   | `sls_lcsap_otdoa.pcap` | SLs | OTDOA SLs side |
+   | `sls_esmlc_unreachable.pcap` | SLs | E-SMLC failure case |
+   | `s1ap_lppa_otdoa.pcap` | S1 | LPPa eNB side |
+   | `s1ap_lppa_ecid.pcap` | S1 | E-CID eNB side |
+
+   **Failure case traces are especially valuable** — specs describe happy paths
+   well but failure handling is where implementations differ. Commercial traces
+   mean you implement it correctly first time.
+
+   Label and document each pcap clearly — you will need them 6 months later.
+
 2. **Message Sukchan Lee** before starting — confirm no parallel work on SLg/SLs,
    get architectural guidance, agree Diameter library structure
 3. **Coordinate with E-SMLC partner** — agree SLs message set, LPPa tunnelling
