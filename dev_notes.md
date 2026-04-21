@@ -122,46 +122,138 @@ Runtime servers need the non-dev versions of libraries:
 - SGsAP interface (relevant to SMS path)
 
 
-## SLg Interface / Location Based Services (LBS)
+## SLg / SLs Interfaces / Location Based Services (LBS)
 
-**Status:** Not yet implemented in open5gs. Planned contribution in a few months
-(after IMS project). A Motorola/netEPC core is available that supports SLg —
-use it to capture real Wireshark/pcap traces of PLR/PLA/LRR/LRA exchanges as
-implementation reference. Real traffic traces are worth more than spec documents.
+**Status:** Neither SLg nor SLs implemented in open5gs. Planned contribution
+in a few months (after IMS project). A Motorola/netEPC core is available that
+supports SLg — use it to capture real Wireshark/pcap traces of PLR/PLA/LRR/LRA
+exchanges AND S1AP/LPPa exchanges as implementation reference.
 
 **Current state of open5gs:**
-- No SLg implementation anywhere in the codebase
+- No SLg or SLs implementation anywhere in the codebase
 - Diameter lib directory has: s6a, cx, gx, gy, rx, s6b, swx — but NO slg
-- MME tracks UE location internally (TAI, ECGI, timestamps) for handover purposes only
-- No exposure of location data to a GMLC via Diameter
+- MME tracks UE location internally (TAI, ECGI, timestamps) for handover only
+- No exposure of location data to a GMLC
 
-**What needs building (3GPP TS 29.172):**
+---
 
-| Component | Work | Estimated Effort |
+**Interface Protocols — CORRECTED:**
+
+| Interface | Between | Protocol | Transport | Spec |
+|---|---|---|---|---|
+| SLg | MME ↔ GMLC | Diameter | TCP/SCTP | 3GPP TS 29.172 |
+| SLs | MME ↔ E-SMLC | **LCS-AP** (NOT Diameter) | **SCTP port 9082** | 3GPP TS 29.171 |
+| S1AP | MME ↔ eNB | S1AP | SCTP | 3GPP TS 36.413 |
+| LPPa | E-SMLC ↔ eNB | LPPa | Tunnelled via SLs/S1AP | 3GPP TS 36.455 |
+
+**SLs uses LCS-AP** — binary ASN.1 encoded over SCTP, similar in structure to
+S1AP. open5gs already has SCTP and ASN.1 infrastructure for S1AP so SLs follows
+the same pattern. NOT Diameter.
+
+---
+
+**Architecture with E-SMLC (partner is building this):**
+
+```
+GMLC ──SLg (Diameter)──► MME ──SLs (LCS-AP/SCTP)──► E-SMLC (partner)
+                          │                               │
+                          │ S1AP (LPPa tunnelled)         │ LPPa
+                          ▼                               ▼
+                        Nokia Flexi Zone eNB ◄────────────┘
+                          │
+                          │ LPP over RRC
+                          ▼
+                          UE
+```
+
+---
+
+**Positioning methods available (Nokia Flexi Zone Band 38 TDD):**
+
+Nokia Flexi Zone 472939A fully supports PRS/OTDOA. Full BTS tool access
+confirmed — PRS parameters can be configured without Nokia support.
+
+| Method | Accuracy | eNB requirement | Notes |
+|---|---|---|---|
+| E-CID (cell-ID + TA) | 100m-few km | Nothing extra | Start here — MME already has data |
+| OTDOA | 50-200m | PRS must be enabled | Configure prsConfigInfo in BTS tool |
+| A-GNSS | 5-15m | Passthrough only | UE needs GPS visibility |
+
+**PRS configuration for OTDOA** — in Nokia BTS tool look for:
+- `posMeasConfig` / `otdoaEnabled`
+- `prsConfigInfo` — bandwidth, subframe offset (must differ per cell)
+- 4 cells available — sufficient for OTDOA triangulation if coverage overlaps
+
+---
+
+**What the MME needs to implement:**
+
+With E-SMLC handling all positioning intelligence, the MME becomes a smart relay:
+
+| Task | Complexity | Notes |
 |---|---|---|
-| `lib/diameter/slg/` — new Diameter dictionary | PLR/PLA/LRR/LRA AVPs | 1-2 weeks |
-| `src/mme/mme-slg-*.c/h` — Diameter connection to GMLC | PLR/LRR handlers | 2-3 weeks |
-| Basic cell-ID location (ECGI/TAI) | MME already has this data | 1-2 weeks |
-| S1AP positioning procedures (OTDOA/A-GNSS) | eNB coordination | 4-6 weeks |
-| Testing end to end with real GMLC | | 2-4 weeks |
+| SLg Diameter dictionary (PLR/PLA/LRR/LRA) | Medium | New lib/diameter/slg/ |
+| SLs LCS-AP (ELP messages) | Medium | ASN.1/SCTP — follows S1AP pattern |
+| SCTP connection to GMLC | Low | Follows existing S1AP pattern |
+| SCTP connection to E-SMLC | Low | Follows existing S1AP pattern |
+| Session correlation (PLR→ELP→PLA) | Low-Medium | Match requests/responses by session ID |
+| LPPa transparent relay (eNB↔E-SMLC) | Low | Opaque blobs, MME doesn't parse them |
+| Location computation | **None** | E-SMLC does this |
+| OTDOA calculations | **None** | E-SMLC does this |
+| LPP protocol handling | **None** | E-SMLC does this |
 
-**Basic cell-ID location is the quick win** — MME already knows the serving cell,
-just needs SLg plumbing to expose it. Full OTDOA/A-GNSS positioning is much more work.
+**The MME session correlation is the key logic:**
+```c
+typedef struct {
+    uint32_t  slg_sequence;    /* from GMLC PLR */
+    uint32_t  sls_sequence;    /* to E-SMLC */
+    char      imsi[16];        /* which UE */
+    mme_ue_t  *mme_ue;         /* UE context */
+} location_session_t;
+```
 
-**GMLC:** Expected to arrive in a few weeks. Hold off starting SLg until then.
+---
+
+**What needs building — revised estimate with E-SMLC:**
+
+| Component | Effort |
+|---|---|
+| `lib/diameter/slg/` — PLR/PLA/LRR/LRA AVP dictionary | 1-2 weeks |
+| `src/mme/mme-slg-*.c/h` — SLg Diameter to GMLC | 2-3 weeks |
+| `src/mme/mme-sls-*.c/h` — SLs LCS-AP to E-SMLC | 2-3 weeks |
+| Session correlation (SLg ↔ SLs) | 1-2 weeks |
+| LPPa relay (S1AP ↔ SLs) | 1 week |
+| E-CID basic testing end to end | 2-3 weeks |
+| OTDOA testing (after E-SMLC ready) | 2-3 weeks |
+
+Total estimate: **3-4 months** part time alongside other projects.
+
+---
+
+**Pre-implementation checklist:**
+
+1. **Capture pcaps from Motorola/netEPC BEFORE decommissioning:**
+   - SLg Diameter trace (GMLC ↔ MME): PLR/PLA/LRR/LRA
+   - S1AP trace (MME ↔ Nokia eNB): LPPa exchanges
+   - Both E-CID and OTDOA if possible
+2. **Message Sukchan Lee** before starting — confirm no parallel work on SLg/SLs,
+   get architectural guidance, agree Diameter library structure
+3. **Coordinate with E-SMLC partner** — agree SLs message set, LPPa tunnelling
+   approach, error handling, phased positioning method support
+4. **Flag to E-SMLC partner:** SLs is LCS-AP over SCTP — NOT Diameter
+
+---
 
 **Contributing back to open5gs:**
 - Steve has direct contact with Sukchan Lee (open5gs maintainer)
-- Before starting: message Sukchan to confirm nobody else is working on SLg,
-  get architectural guidance on Diameter library structure, agree approach upfront
-- Having a live network with real handsets and real GMLC to test against is a
-  strong position for a contribution — most contributors don't have that
-- Longer term: P/I/S-CSCF could also be a contribution (open5gs has none at all)
+- Live network with real Nokia eNBs, real handsets, real GMLC = strong test position
+- Longer term: P/I/S-CSCF could also be a contribution (open5gs has none)
 
 
 ## Notes for Next Session
 
-- Build environment is fully working as of 2026-04-21
+- Build environment fully working as of 2026-04-21
 - Incremental MME builds confirmed working (3 steps after small change)
-- SLg/LBS work deferred until after IMS project and GMLC arrival (few months)
+- SLg/SLs/LBS work deferred until after IMS project and GMLC arrival (few months)
 - Next immediate focus: IMS project (see ~/Documents/claude/IMS/project_notes.md)
+- Key correction: SLs is LCS-AP/SCTP not Diameter
